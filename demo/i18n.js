@@ -56,6 +56,7 @@
     "Нет связи с сервером PlayPos. Для сброса пароля нужен интернет": "PlayPos serveri bilan aloqa yo'q. Parolni tiklash uchun internet kerak",
     "Код недействителен. Попросите в PlayPos новый код": "Kod yaroqsiz. PlayPos'dan yangi kod so'rang", "Неверный код. Осталось попыток:": "Kod noto'g'ri. Qolgan urinishlar:",
     // Группа детей
+    "Детей пришло": "Kelgan bolalar", "Детей ушло": "Ketgan bolalar", "посещ.": "tashrif",
     "Тарифы «только продление» здесь не показываются — они в кнопке «Продлить».": "«Faqat uzaytirish» tariflari bu yerda ko'rinmaydi — ular «Uzaytirish» tugmasida.",
     "«Только вход» — тариф виден только в «Новом посещении», «Только продление» — только в «Продлить».": "«Faqat kirish» — tarif faqat «Yangi tashrif»da, «Faqat uzaytirish» — faqat «Uzaytirish»da ko'rinadi.",
     "Количество детей": "Bolalar soni", "детей": "bola", "Детей": "Bolalar", "Детей в группе": "Guruhdagi bolalar", "Меньше": "Kamroq", "Больше": "Ko'proq", "Проверьте поле «Количество детей»": "«Bolalar soni» maydonini tekshiring",

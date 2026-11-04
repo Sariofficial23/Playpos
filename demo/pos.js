@@ -1119,6 +1119,7 @@
     const exp = S.expenses.filter((e) => inPeriod(e.at) && mine(e.staffId)).reduce((a, e) => a + e.amount, 0);
     const extSum = paid.flatMap((b) => b.items).filter((i) => i.kind === "ext").reduce((a, i) => a + i.amount, 0);
     const started = S.visits.filter((v) => inPeriod(v.start)), finished = S.visits.filter((v) => inPeriod(v.exitAt));
+    const kids = (list) => list.reduce((n, v) => n + qtyOf(v), 0); // группа «мама с 5 детьми» — это 5 детей
     const unpaid = S.bills.filter((b) => b.status === "open").reduce((a, b) => a + billTotal(b), 0);
     const pop = {};
     started.forEach((v) => (pop[v.tariffName] = (pop[v.tariffName] || 0) + 1));
@@ -1164,8 +1165,8 @@
       <div class="panel tbl"><h2>Смены и сверка кассы</h2>${shiftRows ? `<table><thead><tr><th>Смена</th><th>Кассир</th><th>Время</th><th class="num">Наличные</th><th class="num">Карта</th><th class="num">Ожидалось в кассе</th><th class="num">Факт</th><th class="num">Расхождение</th></tr></thead><tbody>${shiftRows}</tbody></table>` : "Нет смен за период"}</div>
       <div class="grid2">
         <div class="panel"><h2>Посещения</h2><div class="kpis">
-          <div class="kpi"><small>Начато</small><b>${started.length}</b></div><div class="kpi"><small>Завершено</small><b>${finished.length}</b></div>
-          <div class="kpi"><small>Сейчас на площадке</small><b>${S.visits.filter((v) => !v.exitAt).length}</b></div>
+          <div class="kpi"><small>Детей пришло</small><b>${kids(started)}</b>${kids(started) !== started.length ? `<small>${started.length} посещ.</small>` : ""}</div><div class="kpi"><small>Детей ушло</small><b>${kids(finished)}</b></div>
+          <div class="kpi"><small>Сейчас на площадке</small><b>${kids(S.visits.filter((v) => !v.exitAt))}</b></div>
           <div class="kpi"><small>Продлений</small><b>${S.visits.flatMap((v) => v.ext).filter((e) => inPeriod(e.at)).length}</b></div></div></div>
         <div class="panel tbl"><h2>Популярные тарифы</h2>${popRows ? `<table><tbody>${popRows}</tbody></table>` : "Нет данных"}</div>
       </div>
