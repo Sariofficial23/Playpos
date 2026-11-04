@@ -672,6 +672,32 @@
     return { cashIn, card, ref, exp, expected: sh.openingCash + cashIn - ref - exp };
   }
 
+  // Итоги смены для экрана и печати: деньги и сколько детей принял кассир за смену
+  function shiftSummary(sh) {
+    const c = shiftCash(sh), end = sh.closedAt || now();
+    const inShift = S.bills.filter((b) => b.shiftId === sh.id && b.status === "paid");
+    const visits = S.visits.filter((v) => v.staffId === sh.staffId && v.start >= sh.openedAt && v.start <= end);
+    return {
+      ...c, revenue: c.cashIn + c.card, bills: inShift.length,
+      discount: inShift.reduce((a, b) => a + (b.discount || 0), 0),
+      refAll: S.refunds.filter((r) => r.shiftId === sh.id).reduce((a, r) => a + r.amount, 0),
+      visits: visits.length, kids: visits.reduce((n, v) => n + qtyOf(v), 0),
+    };
+  }
+  function printShiftReport(sh) {
+    const x = shiftSummary(sh), diff = sh.closedAt ? sh.countedCash - x.expected : null;
+    sendToPrinter([
+      R.title(S.settings.venue), R.center(`${sh.closedAt ? "Отчёт о закрытии смены" : "Промежуточный отчёт смены"} №${sh.no}`), R.hr(),
+      R.row("Кассир", staffName(sh.staffId)), R.row("Открыта", dt(sh.openedAt)), R.row("Закрыта", sh.closedAt ? dt(sh.closedAt) : "смена открыта"), R.hr(),
+      R.row("Детей принято", String(x.kids)), ...(x.visits !== x.kids ? [R.row("Посещений", String(x.visits))] : []), R.row("Оплаченных счетов", String(x.bills)), R.hr(),
+      R.big("ВЫРУЧКА", money(x.revenue)), R.row("Наличные", money(x.cashIn)), R.row("Карта", money(x.card)),
+      ...(x.discount ? [R.row("Скидки", "−" + money(x.discount))] : []), ...(x.refAll ? [R.row("Возвраты", "−" + money(x.refAll))] : []), ...(x.exp ? [R.row("Расходы из кассы", "−" + money(x.exp))] : []), R.hr(),
+      R.row("Начальный остаток", money(sh.openingCash)), R.row("Ожидается в кассе", money(x.expected)),
+      ...(sh.closedAt ? [R.row("Фактически", money(sh.countedCash)), R.row("Расхождение", (diff > 0 ? "+" : "") + money(diff))] : []), R.hr(),
+      R.center(`Напечатано ${dt(now())}`),
+    ]);
+  }
+
   function staffDialog(u) {
     const isNew = !u;
     const d = u ? JSON.parse(JSON.stringify(u)) : { name: "", login: "", pin: "", role: "cashier", active: true, perms: permsOf("cashier") };
@@ -1068,18 +1094,23 @@
           <div class="kpi"><small>Возвраты наличными</small><b>−${money(c.ref)}</b></div>
           <div class="kpi"><small>Расходы из кассы</small><b>−${money(c.exp)}</b></div>
           <div class="kpi hl"><small>Ожидается в кассе</small><b>${money(c.expected)}</b></div>
+          <div class="kpi"><small>Детей принято</small><b>${shiftSummary(sh).kids}</b></div>
+          <div class="kpi"><small>Выручка смены</small><b>${money(shiftSummary(sh).revenue)}</b></div>
         </div>
+        ${can("print") || can("shift") ? `<button class="btn sm ghost" data-sp="${sh.id}" style="margin-top:12px">🖨 Отчёт смены сейчас</button>` : ""}
         <label style="display:block;font-weight:800;margin:16px 0 6px">Фактически наличных в кассе</label>
         <div class="row"><input class="input" id="cc" type="number" min="0" step="1000" placeholder="${c.expected}"><button class="btn" id="cs">Закрыть смену</button></div>
         <p style="color:var(--muted);font-size:13px">Дети на площадке и открытые счета не пропадают после закрытия смены — их продолжит следующая смена.</p></div>`;
     }
     const rows = [...S.shifts].reverse().map((s) => {
-      const c = shiftCash(s), diff = s.closedAt ? s.countedCash - c.expected : null;
+      const c = shiftSummary(s), diff = s.closedAt ? s.countedCash - c.expected : null;
       return `<tr><td>№${s.no}</td><td>${esc(staffName(s.staffId))}</td><td>${dt(s.openedAt)}</td><td>${s.closedAt ? dt(s.closedAt) : `<span class="tag green">открыта</span>`}</td>
+        <td class="num">${c.kids}</td><td class="num"><b>${money(c.revenue)}</b></td>
         <td class="num">${money(c.cashIn)}</td><td class="num">${money(c.card)}</td><td class="num">${money(c.expected)}</td>
-        <td class="num">${s.closedAt ? money(s.countedCash) : "—"}</td><td class="num">${diff === null ? "—" : `<b style="color:${diff ? "var(--danger)" : "var(--ok)"}">${diff > 0 ? "+" : ""}${money(diff)}</b>`}</td></tr>`;
+        <td class="num">${s.closedAt ? money(s.countedCash) : "—"}</td><td class="num">${diff === null ? "—" : `<b style="color:${diff ? "var(--danger)" : "var(--ok)"}">${diff > 0 ? "+" : ""}${money(diff)}</b>`}</td>
+        <td><button class="btn sm ghost" data-sp="${s.id}" title="Печать отчёта смены">🖨</button></td></tr>`;
     }).join("");
-    return shell("Смены", "", cur + `<div class="panel tbl"><h2>История смен</h2><table><thead><tr><th>№</th><th>Кассир</th><th>Открыта</th><th>Закрыта</th><th class="num">Наличные</th><th class="num">Карта</th><th class="num">Ожидалось</th><th class="num">Факт</th><th class="num">Расхождение</th></tr></thead><tbody>${rows}</tbody></table></div>`);
+    return shell("Смены", "", cur + `<div class="panel tbl"><h2>История смен</h2><table><thead><tr><th>№</th><th>Кассир</th><th>Открыта</th><th>Закрыта</th><th class="num">Детей</th><th class="num">Выручка</th><th class="num">Наличные</th><th class="num">Карта</th><th class="num">Ожидалось</th><th class="num">Факт</th><th class="num">Расхождение</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`);
   }
   function mountShifts() {
     const os = $("#os"); if (os) os.onclick = openShiftDialog;
@@ -1088,10 +1119,15 @@
       const v = $("#cc").value;
       if (v === "") return toast("Введите фактическую сумму наличных", "bad");
       busy(cs, true);
+      const id = myShift().id;
       const out = await act("shift.close", { countedCash: Math.round(+v) });
       if (!out) return busy(cs, false);
       toast(out.diff === 0 ? "Смена закрыта, касса сошлась ✓" : `Смена закрыта. Расхождение: ${money(out.diff)}`, out.diff ? "warn" : "");
+      // отчёт о закрытии смены печатается сам, как чек (выключается тем же переключателем «Печатать чек после оплаты»)
+      const closed = S.shifts.find((x) => x.id === id);
+      if (closed && S.settings.autoReceipt !== false) printShiftReport(closed);
     };
+    document.querySelectorAll("[data-sp]").forEach((b) => (b.onclick = () => { const x = S.shifts.find((s) => s.id === b.dataset.sp); if (x) printShiftReport(x); }));
   }
 
   function viewExpenses() {
@@ -1147,7 +1183,7 @@
     }).join("");
 
     const staffOpts = `<select class="input" id="rs" style="padding:8px 10px"><option value="all">Все кассиры</option>${S.staff.map((u) => `<option value="${u.id}" ${who === u.id ? "selected" : ""}>${esc(u.name)}</option>`).join("")}</select>`;
-    return shell("Отчёты", `${staffOpts}<div class="seg" id="pf">${[["today", "Сегодня"], ["yesterday", "Вчера"], ["week", "7 дней"]].map(([k, t]) => `<button data-f="${k}" class="${ui.period === k ? "on" : ""}">${t}</button>`).join("")}</div>`,
+    return shell("Отчёты", `<button class="btn sm ghost" id="prRep">🖨 Печать отчёта</button>${staffOpts}<div class="seg" id="pf">${[["today", "Сегодня"], ["yesterday", "Вчера"], ["week", "7 дней"]].map(([k, t]) => `<button data-f="${k}" class="${ui.period === k ? "on" : ""}">${t}</button>`).join("")}</div>`,
       `<div class="panel"><h2>Деньги${who === "all" ? "" : " — " + esc(staffName(who))}</h2><div class="kpis">
         <div class="kpi"><small>Получено всего</small><b>${money(cash + card)}</b></div>
         <div class="kpi"><small>💵 Наличные</small><b>${money(cash)}</b></div>
@@ -1173,7 +1209,30 @@
       <div class="panel tbl"><h2>Все оплаты</h2>${payRows ? `<table><thead><tr><th>Время</th><th>Ребёнок</th><th>Счёт</th><th>Кассир</th><th>Способ</th><th class="num">Сумма</th></tr></thead><tbody>${payRows}</tbody></table>` : "Нет оплат за период"}</div>
       <div class="panel tbl"><h2>Журнал действий</h2><table><tbody>${S.log.slice(0, 25).map((l) => `<tr><td>${dt(l.at)}</td><td>${esc(staffName(l.staffId))}</td><td><b>${esc(l.action)}</b></td><td>${esc(l.detail)}</td></tr>`).join("") || "<tr><td>Пока пусто</td></tr>"}</tbody></table></div>`);
   }
+  // Отчёт за выбранный день / период (с фильтром по кассиру) — на чековый принтер
+  function printDayReport() {
+    const who = ui.repStaff || "all", mine = (sid) => who === "all" || sid === who;
+    const paid = S.bills.filter((b) => b.status === "paid" && inPeriod(b.paidAt) && mine(b.paidBy));
+    const sum = (k) => paid.reduce((a, b) => a + (b[k] || 0), 0), cash = sum("cash"), card = sum("card"), disc = sum("discount");
+    const refunds = S.refunds.filter((r) => inPeriod(r.at) && mine(r.staffId)).reduce((a, r) => a + r.amount, 0);
+    const exp = S.expenses.filter((e) => inPeriod(e.at) && mine(e.staffId)).reduce((a, e) => a + e.amount, 0);
+    const started = S.visits.filter((v) => inPeriod(v.start) && mine(v.staffId)), kids = started.reduce((n, v) => n + qtyOf(v), 0);
+    const by = {};
+    paid.forEach((b) => { const r = (by[b.paidBy] = by[b.paidBy] || { cash: 0, card: 0 }); r.cash += b.cash || 0; r.card += b.card || 0; });
+    const title = { today: "за сегодня", yesterday: "за вчера", week: "за 7 дней" }[ui.period] || "";
+    sendToPrinter([
+      R.title(S.settings.venue), R.center(`Отчёт ${title}`), R.center(ui.period === "week" ? `по ${new Date(now()).toLocaleDateString("ru-RU", { timeZone: TZ })}` : new Date(ui.period === "yesterday" ? now() - 86400000 : now()).toLocaleDateString("ru-RU", { timeZone: TZ })),
+      ...(who !== "all" ? [R.center(`Кассир: ${staffName(who)}`)] : []), R.hr(),
+      R.row("Детей пришло", String(kids)), ...(started.length !== kids ? [R.row("Посещений", String(started.length))] : []), R.row("Оплаченных счетов", String(paid.length)), R.hr(),
+      R.big("ВЫРУЧКА", money(cash + card)), R.row("Наличные", money(cash)), R.row("Карта", money(card)),
+      ...(disc ? [R.row("Скидки", "−" + money(disc))] : []), ...(refunds ? [R.row("Возвраты", "−" + money(refunds))] : []), ...(exp ? [R.row("Расходы", "−" + money(exp))] : []), R.hr(),
+      ...(who === "all" && Object.keys(by).length ? [R.text("По кассирам:"), ...Object.entries(by).map(([sid, r]) => R.row(staffName(sid), money(r.cash + r.card))), R.hr()] : []),
+      R.center(`Напечатано ${dt(now())}`),
+    ]);
+  }
+
   function mountReports() {
+    $("#prRep").onclick = printDayReport;
     $("#pf").onclick = (e) => { const b = e.target.closest("[data-f]"); if (b) { ui.period = b.dataset.f; render(); } };
     $("#rs").onchange = (e) => { ui.repStaff = e.target.value; render(); };
   }

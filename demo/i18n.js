@@ -56,6 +56,10 @@
     "Нет связи с сервером PlayPos. Для сброса пароля нужен интернет": "PlayPos serveri bilan aloqa yo'q. Parolni tiklash uchun internet kerak",
     "Код недействителен. Попросите в PlayPos новый код": "Kod yaroqsiz. PlayPos'dan yangi kod so'rang", "Неверный код. Осталось попыток:": "Kod noto'g'ri. Qolgan urinishlar:",
     // Группа детей
+    "🖨 Печать отчёта": "🖨 Hisobotni chop etish", "🖨 Отчёт смены сейчас": "🖨 Smena hisoboti hozir", "Детей принято": "Qabul qilingan bolalar", "Выручка смены": "Smena tushumi", "Выручка": "Tushum", "Печать отчёта смены": "Smena hisobotini chop etish",
+    "Отчёт о закрытии смены": "Smenani yopish hisoboti", "Промежуточный отчёт смены": "Smenaning oraliq hisoboti", "Оплаченных счетов": "To'langan hisoblar", "Посещений": "Tashriflar", "ВЫРУЧКА": "TUSHUM", "Начальный остаток": "Boshlang'ich qoldiq",
+    "Ожидается в кассе": "Kassada kutilmoqda", "Фактически": "Haqiqatda", "Расхождение": "Farq", "Напечатано": "Chop etildi", "смена открыта": "smena ochiq", "По кассирам:": "Kassirlar bo'yicha:", "Расходы из кассы": "Kassadan xarajatlar",
+    "за сегодня": "bugun uchun", "за вчера": "kecha uchun", "за 7 дней": "7 kun uchun",
     "Детей пришло": "Kelgan bolalar", "Детей ушло": "Ketgan bolalar", "посещ.": "tashrif",
     "Тарифы «только продление» здесь не показываются — они в кнопке «Продлить».": "«Faqat uzaytirish» tariflari bu yerda ko'rinmaydi — ular «Uzaytirish» tugmasida.",
     "«Только вход» — тариф виден только в «Новом посещении», «Только продление» — только в «Продлить».": "«Faqat kirish» — tarif faqat «Yangi tashrif»da, «Faqat uzaytirish» — faqat «Uzaytirish»da ko'rinadi.",
