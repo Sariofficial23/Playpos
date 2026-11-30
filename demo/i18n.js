@@ -38,6 +38,9 @@
     "Получено сегодня": "Bugun olindi", "Поиск по имени": "Ism bo'yicha qidirish", "☰ Список": "☰ Ro'yxat", "▦ Плитки": "▦ Kartochkalar",
     "Время вышло": "Vaqt tugadi", "Скоро заканчивается": "Tez orada tugaydi", "Играет": "O'ynamoqda", "Не оплачены": "To'lanmagan",
     // Обновления программы
+    "⬇ Обновить программу": "⬇ Dasturni yangilash", "⏳ Обновляем…": "⏳ Yangilanmoqda…", "↻ Проверить": "↻ Tekshirish",
+    "Обновить PlayPos? Программа найдёт и скачает новую версию, затем закроется примерно на минуту и откроется снова. Данные сохранятся.": "PlayPos yangilansinmi? Dastur yangi versiyani topib yuklab oladi, so'ng taxminan bir daqiqaga yopilib, qayta ochiladi. Ma'lumotlar saqlanadi.",
+    "«Обновить программу» — сразу проверить, скачать и установить новую версию (нужен интернет; программа закроется примерно на минуту, данные сохранятся). Кроме того, PlayPos сам проверяет обновления каждые 4 часа и скачивает их в фоне.": "«Dasturni yangilash» — yangi versiyani darhol tekshirish, yuklab olish va o'rnatish (internet kerak; dastur taxminan bir daqiqaga yopiladi, ma'lumotlar saqlanadi). Bundan tashqari, PlayPos har 4 soatda yangilanishlarni o'zi tekshiradi va fonda yuklab oladi.",
     "Обновить сейчас": "Hozir yangilash", "Обновления": "Yangilanishlar", "↻ Проверить обновления": "↻ Yangilanishlarni tekshirish", "Версия программы:": "Dastur versiyasi:",
     "Режим разработки — обновления отключены": "Ishlab chiqish rejimi — yangilanishlar o'chirilgan", "Проверяем обновления…": "Yangilanishlar tekshirilmoqda…",
     "У вас последняя версия": "Sizda oxirgi versiya", "Скачивается версия": "Versiya yuklab olinmoqda", "загружена и готова к установке": "yuklab olindi va o'rnatishga tayyor",

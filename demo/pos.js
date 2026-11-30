@@ -983,8 +983,8 @@
       downloading: `Скачивается версия ${esc(u.version || "")}: ${u.percent || 0}%`, ready: `Версия ${esc(u.version || "")} загружена и готова к установке`,
       error: "Не удалось проверить: нет интернета. Программа проверит позже сама", idle: "Проверка начнётся через минуту после запуска" })[u.state] || "";
   }
-  async function installUpdate() {
-    if (!confirm(PPI18N.tr("Обновить PlayPos сейчас? Программа закроется примерно на минуту и откроется снова. Данные сохранятся."))) return;
+  async function installUpdate(asked) {
+    if (!asked && !confirm(PPI18N.tr("Обновить PlayPos сейчас? Программа закроется примерно на минуту и откроется снова. Данные сохранятся."))) return;
     toast("Сохраняем резервную копию и устанавливаем обновление…");
     await window.PlayPosDesktop.installUpdate();
   }
@@ -1365,9 +1365,9 @@
         <p class="note">Выберите принтер для чеков и нажмите «Тестовый чек». Состояние обновляется само каждые 10 секунд. Новый принтер: подключите его, установите драйвер (бумага 80 мм, поля 0) и нажмите «Обновить».</p>
         <div class="tbl"><table><thead><tr><th>Чеки</th><th>Принтер</th><th>Состояние</th><th></th></tr></thead><tbody id="prList">${printerRows()}</tbody></table></div></div>` : "";
     const updatePanel = desktop() && window.PlayPosDesktop.updateState ? `<div class="panel"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Обновления</h2>
-        <div class="row"><button class="btn sm ghost" id="updCheck">↻ Проверить обновления</button>${ui.update && ui.update.state === "ready" ? `<button class="btn sm" data-upd>Обновить сейчас</button>` : ""}</div></div>
+        <div class="row"><button class="btn sm ghost" id="updCheck">↻ Проверить</button><button class="btn sm" id="updAll" ${ui.updWanted ? "disabled" : ""}>${ui.updWanted ? "⏳ Обновляем…" : "⬇ Обновить программу"}</button></div></div>
         <p>Версия программы: <b>${esc((ui.update && ui.update.current) || "")}</b> · <span id="updText">${updateText(ui.update)}</span></p>
-        <p class="note">Когда компьютер подключён к интернету, PlayPos сам проверяет обновления каждые 4 часа и скачивает их в фоне. Установка — по кнопке «Обновить сейчас» или автоматически при закрытии программы.</p></div>` : "";
+        <p class="note">«Обновить программу» — сразу проверить, скачать и установить новую версию (нужен интернет; программа закроется примерно на минуту, данные сохранятся). Кроме того, PlayPos сам проверяет обновления каждые 4 часа и скачивает их в фоне.</p></div>` : "";
     return shell("Настройки", "", `${accountPanel()}${printersPanel}${updatePanel}<div class="grid2">
       <div class="panel"><h2>Площадка</h2>
         <label style="display:block;font-weight:800;margin:6px 0">Название (печатается на талоне)</label><input class="input" id="stV" value="${esc(st.venue)}" style="width:100%">
@@ -1401,6 +1401,19 @@
     let paper = S.settings.paper, mode = S.settings.printMode || "windows";
     mountUpdate();
     const uc = $("#updCheck"); if (uc) uc.onclick = async () => { uc.disabled = true; ui.update = await window.PlayPosDesktop.checkUpdate(); render(); };
+    // Одна кнопка: проверить → скачать (проценты видны) → установить, как только скачается
+    const ua = $("#updAll"); if (ua) ua.onclick = async () => {
+      if (ui.update && ui.update.state === "ready") return installUpdate();
+      if (!confirm(PPI18N.tr("Обновить PlayPos? Программа найдёт и скачает новую версию, затем закроется примерно на минуту и откроется снова. Данные сохранятся."))) return;
+      ui.updWanted = true; render();
+      const u = await window.PlayPosDesktop.checkUpdate();
+      ui.update = u;
+      if (u.state === "ready") return installUpdate(true);
+      if (u.state === "latest" || u.state === "error" || u.state === "dev") {
+        ui.updWanted = false; render();
+        toast(PPI18N.tr(u.state === "latest" ? "У вас последняя версия" : "Не удалось проверить: нет интернета. Программа проверит позже сама"), u.state === "latest" ? "" : "warn");
+      }
+    };
     if (desktop()) {
       loadPrinters();
       $("#prRefresh").onclick = () => { ui.printers = null; $("#prList").innerHTML = printerRows(); loadPrinters(); };
@@ -1530,6 +1543,8 @@
       const was = ui.update && ui.update.state;
       ui.update = u;
       const t = $("#updText"); if (t) t.innerHTML = updateText(u);
+      if (ui.updWanted && u.state === "ready") { ui.updWanted = false; installUpdate(true); return; }
+      if (ui.updWanted && (u.state === "error" || u.state === "latest")) { ui.updWanted = false; if (ui.route === "settings") render(); }
       if (u.state !== was && (u.state === "ready" || ui.route === "settings") && S && me()) render();
     });
   }
