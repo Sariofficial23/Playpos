@@ -1136,97 +1136,157 @@
       `<div class="panel tbl">${rows ? `<table><thead><tr><th>Дата</th><th>Категория</th><th>Комментарий</th><th>Источник</th><th>Автор</th><th class="num">Сумма</th></tr></thead><tbody>${rows}</tbody></table>` : `<div class="empty">Расходов пока нет</div>`}</div>`);
   }
 
-  function inPeriod(ts) {
-    if (!ts) return false;
-    const k = dayKey(ts), t = now();
-    if (ui.period === "today") return k === dayKey(t);
-    if (ui.period === "yesterday") return k === dayKey(t - 86400000);
-    return ts >= t - 7 * 86400000;
+  /* ---------- Отчёты: любой период (считает сервер по всей базе), диаграммы, печать ---------- */
+  const isoDay = (t) => new Date(t).toLocaleDateString("sv-SE", { timeZone: TZ }); // ГГГГ-ММ-ДД по Ташкенту
+  const shortDay = (iso) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}`;
+  function periodRange() {
+    const t = now(), today = isoDay(t), first = today.slice(0, 8) + "01";
+    const prevLast = isoDay(Date.parse(first + "T12:00:00Z") - 86400000);
+    return ({
+      today: [today, today], yesterday: [isoDay(t - 86400000), isoDay(t - 86400000)], week: [isoDay(t - 6 * 86400000), today],
+      month: [first, today], lastMonth: [prevLast.slice(0, 8) + "01", prevLast],
+      custom: [ui.repFrom || first, ui.repTo || today],
+    })[ui.period] || [today, today];
   }
+  const PERIODS = [["today", "Сегодня"], ["yesterday", "Вчера"], ["week", "7 дней"], ["month", "Этот месяц"], ["lastMonth", "Прошлый месяц"], ["custom", "Даты"]];
+  async function loadReport() {
+    const [from, to] = periodRange(), key = `${from}|${to}|${ui.repStaff || "all"}`;
+    ui.repKey = key; ui.repLoading = true;
+    try {
+      const r = await api("report.range", { from, to, staffId: ui.repStaff || "all" });
+      if (ui.repKey === key) { ui.rep = r; ui.repFor = key; }
+    } catch (e) { toast(esc(PPI18N.tr(e.message)), "bad"); }
+    ui.repLoading = false;
+    if (ui.route === "reports") render();
+  }
+
+  // Столбчатая диаграмма (SVG): одна или две серии стопкой, подсказка при наведении, подписи осей текстом
+  const SERIES = { cash: ["var(--chart-1)", "Наличные"], card: ["var(--chart-2)", "Карта"], kids: ["var(--chart-1)", "Детей"], sum: ["var(--chart-1)", "Выручка"] };
+  function barChart(rows, keys, fmt, label) {
+    if (!rows.length) return `<div class="empty">Нет данных за период</div>`;
+    const W = 720, H = 220, L = 8, B = 26, T = 10, max = Math.max(1, ...rows.map((r) => keys.reduce((a, k) => a + r[k], 0)));
+    const bw = (W - L * 2) / rows.length, gap = Math.min(6, bw * 0.25), every = Math.ceil(rows.length / 16);
+    const y = (v) => ((H - B - T) * v) / max;
+    const bars = rows.map((r, i) => {
+      let base = H - B, segs = "";
+      keys.forEach((k, j) => {
+        const h = y(r[k]); if (h <= 0) return;
+        const top = j === keys.length - 1 || keys.slice(j + 1).every((kk) => !r[kk]);
+        segs += `<rect x="${(L + i * bw + gap / 2).toFixed(1)}" y="${(base - h).toFixed(1)}" width="${(bw - gap).toFixed(1)}" height="${Math.max(0, h - (j ? 2 : 0)).toFixed(1)}" rx="${top ? 3 : 0}" fill="${SERIES[k][0]}"/>`;
+        base -= h;
+      });
+      const tip = `${r.label}: ` + keys.map((k) => `${PPI18N.tr(SERIES[k][1])} ${fmt(r[k])}`).join(" · ") + (keys.length > 1 ? ` · ${PPI18N.tr("всего")} ${fmt(keys.reduce((a, k) => a + r[k], 0))}` : "");
+      return `<g class="bar" data-tip="${esc(tip)}"><rect x="${(L + i * bw).toFixed(1)}" y="${T}" width="${bw.toFixed(1)}" height="${H - B - T}" fill="transparent"/>${segs}` +
+        (i % every === 0 ? `<text x="${(L + i * bw + bw / 2).toFixed(1)}" y="${H - 8}" text-anchor="middle">${esc(r.label)}</text>` : "") + `</g>`;
+    }).join("");
+    const legend = keys.length > 1 ? `<div class="legend">${keys.map((k) => `<span><i style="background:${SERIES[k][0]}"></i>${SERIES[k][1]}</span>`).join("")}</div>` : "";
+    return `<div class="chart-head">${legend}<span class="ymax">${PPI18N.tr("макс.")} ${fmt(max)}</span></div><div class="chart" role="img" aria-label="${esc(label)}"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+      <line x1="${L}" x2="${W - L}" y1="${H - B}" y2="${H - B}" class="axis"/>${bars}</svg><div class="tip" hidden></div></div>`;
+  }
+  function mountCharts() {
+    document.querySelectorAll(".chart").forEach((c) => {
+      const tip = c.querySelector(".tip");
+      c.onmousemove = (e) => {
+        const g = e.target.closest(".bar"); if (!g) { tip.hidden = true; return; }
+        tip.textContent = g.dataset.tip; tip.hidden = false;
+        const r = c.getBoundingClientRect();
+        tip.style.left = Math.min(r.width - tip.offsetWidth - 4, Math.max(4, e.clientX - r.left - tip.offsetWidth / 2)) + "px";
+        tip.style.top = Math.max(0, e.clientY - r.top - 44) + "px";
+      };
+      c.onmouseleave = () => (tip.hidden = true);
+    });
+  }
+  // Дни периода по порядку (с нулями), а для длинного периода — по месяцам
+  function dayRows(from, to, list, keys) {
+    const by = {}; list.forEach((x) => (by[x.d] = x));
+    const days = Math.round((Date.parse(to) - Date.parse(from)) / 86400000) + 1;
+    const rows = [];
+    for (let i = 0; i < days; i++) {
+      const d = isoDay(Date.parse(from + "T12:00:00Z") + i * 86400000), src = by[d] || {};
+      if (days > 62) {
+        const m = d.slice(0, 7), last = rows[rows.length - 1];
+        const r = last && last.m === m ? last : (rows.push({ m, label: `${m.slice(5, 7)}.${m.slice(2, 4)}`, ...Object.fromEntries(keys.map((k) => [k, 0])) }), rows[rows.length - 1]);
+        keys.forEach((k) => (r[k] += src[k] || 0));
+      } else rows.push({ label: shortDay(d), ...Object.fromEntries(keys.map((k) => [k, src[k] || 0])) });
+    }
+    return rows;
+  }
+
   function viewReports() {
+    const [from, to] = periodRange(), key = `${from}|${to}|${ui.repStaff || "all"}`;
+    if (ui.repFor !== key && !(ui.repLoading && ui.repKey === key)) setTimeout(loadReport);
     const who = ui.repStaff || "all";
-    const mine = (sid) => who === "all" || sid === who;
-    const paid = S.bills.filter((b) => b.status === "paid" && inPeriod(b.paidAt) && mine(b.paidBy));
-    const sum = (arr) => arr.reduce((a, b) => a + billTotal(b), 0);
-    const cash = paid.reduce((a, b) => a + (b.cash || 0), 0), card = paid.reduce((a, b) => a + (b.card || 0), 0);
-    const discSum = paid.reduce((a, b) => a + (b.discount || 0), 0);
-    const refs = S.refunds.filter((r) => inPeriod(r.at) && mine(r.staffId));
-    const refunds = refs.reduce((a, r) => a + r.amount, 0);
-    const exp = S.expenses.filter((e) => inPeriod(e.at) && mine(e.staffId)).reduce((a, e) => a + e.amount, 0);
-    const extSum = paid.flatMap((b) => b.items).filter((i) => i.kind === "ext").reduce((a, i) => a + i.amount, 0);
-    const started = S.visits.filter((v) => inPeriod(v.start)), finished = S.visits.filter((v) => inPeriod(v.exitAt));
-    const kids = (list) => list.reduce((n, v) => n + qtyOf(v), 0); // группа «мама с 5 детьми» — это 5 детей
-    const unpaid = S.bills.filter((b) => b.status === "open").reduce((a, b) => a + billTotal(b), 0);
-    const pop = {};
-    started.forEach((v) => (pop[v.tariffName] = (pop[v.tariffName] || 0) + 1));
-    const popRows = Object.entries(pop).sort((a, b) => b[1] - a[1]).map(([n, c]) => `<tr><td>${esc(n)}</td><td class="num">${c}</td></tr>`).join("");
-
-    // Касса по кассирам: кто сколько принял наличными и картой
-    const by = {};
-    const row = (sid) => (by[sid] = by[sid] || { n: 0, cash: 0, card: 0, ref: 0 });
-    paid.forEach((b) => { const r = row(b.paidBy); r.n++; r.cash += b.cash || 0; r.card += b.card || 0; });
-    refs.forEach((x) => (row(x.staffId).ref += x.amount));
-    const cashierRows = Object.entries(by).map(([sid, r]) => `<tr><td><b>${esc(staffName(sid))}</b></td><td class="num">${r.n}</td><td class="num">${money(r.cash)}</td><td class="num">${money(r.card)}</td><td class="num">${r.ref ? "−" + money(r.ref) : "—"}</td><td class="num"><b>${money(r.cash + r.card - r.ref)}</b></td></tr>`).join("");
-
-    const shifts = S.shifts.filter((s) => mine(s.staffId) && (inPeriod(s.openedAt) || inPeriod(s.closedAt) || !s.closedAt));
-    const shiftRows = shifts.map((s) => {
-      const c = shiftCash(s), diff = s.closedAt ? s.countedCash - c.expected : null;
-      return `<tr><td>№${s.no}</td><td>${esc(staffName(s.staffId))}</td><td>${dt(s.openedAt)} – ${s.closedAt ? hm(s.closedAt) : `<span class="tag green">открыта</span>`}</td>
-        <td class="num">${money(c.cashIn)}</td><td class="num">${money(c.card)}</td><td class="num">${money(c.expected)}</td>
-        <td class="num">${s.closedAt ? money(s.countedCash) : "—"}</td><td class="num">${diff === null ? "—" : `<b style="color:${diff ? "var(--danger)" : "var(--ok)"}">${diff > 0 ? "+" : ""}${money(diff)}</b>`}</td></tr>`;
-    }).join("");
-
-    const payRows = [...paid].sort((a, b) => b.paidAt - a.paidAt).map((b) => {
-      const v = S.visits.find((x) => x.id === b.visitId) || {};
-      return `<tr><td>${dt(b.paidAt)}</td><td>${esc(v.child)}</td><td>№${b.no}<br><small>${b.items.map((i) => esc(i.title)).join(", ")}</small></td><td>${esc(staffName(b.paidBy))}</td>
-        <td><span class="tag ${b.method === "cash" ? "green" : ""}">${{ cash: "💵", card: "💳", mixed: "💵💳" }[b.method] || ""} ${esc(paidHow(b))}</span>${b.discount ? `<br><small>${PPI18N.tr("скидка")} ${money(b.discount)}</small>` : ""}</td><td class="num"><b>${money(billTotal(b))}</b></td></tr>`;
-    }).join("");
-
     const staffOpts = `<select class="input" id="rs" style="padding:8px 10px"><option value="all">Все кассиры</option>${S.staff.map((u) => `<option value="${u.id}" ${who === u.id ? "selected" : ""}>${esc(u.name)}</option>`).join("")}</select>`;
-    return shell("Отчёты", `<button class="btn sm ghost" id="prRep">🖨 Печать отчёта</button>${staffOpts}<div class="seg" id="pf">${[["today", "Сегодня"], ["yesterday", "Вчера"], ["week", "7 дней"]].map(([k, t]) => `<button data-f="${k}" class="${ui.period === k ? "on" : ""}">${t}</button>`).join("")}</div>`,
-      `<div class="panel"><h2>Деньги${who === "all" ? "" : " — " + esc(staffName(who))}</h2><div class="kpis">
-        <div class="kpi"><small>Получено всего</small><b>${money(cash + card)}</b></div>
-        <div class="kpi"><small>💵 Наличные</small><b>${money(cash)}</b></div>
-        <div class="kpi"><small>💳 Карта</small><b>${money(card)}</b></div>
-        <div class="kpi"><small>в т.ч. продления</small><b>${money(extSum)}</b></div>
-        <div class="kpi"><small>Скидки</small><b>${discSum ? "−" + money(discSum) : "—"}</b></div>
-        <div class="kpi"><small>Возвраты</small><b>−${money(refunds)}</b></div>
-        <div class="kpi"><small>Расходы</small><b>−${money(exp)}</b></div>
-        <div class="kpi hl"><small>Результат по внесённым расходам</small><b>${money(cash + card - refunds - exp)}</b></div>
-        <div class="kpi"><small>Средний оплаченный счёт</small><b>${money(paid.length ? (cash + card) / paid.length : 0)}</b></div>
-        <div class="kpi"><small>Открытые неоплаченные счета</small><b>${money(unpaid)}</b></div>
-      </div><p style="color:var(--muted);font-size:13px">«Результат по внесённым расходам» — не чистая прибыль: учтены только расходы, внесённые в программу.</p></div>
-      <div class="panel tbl"><h2>Касса по кассирам</h2>${cashierRows ? `<table><thead><tr><th>Кассир</th><th class="num">Оплат</th><th class="num">💵 Наличные</th><th class="num">💳 Карта</th><th class="num">Возвраты</th><th class="num">Итого</th></tr></thead><tbody>${cashierRows}</tbody>
-        <tfoot><tr><td><b>Всего</b></td><td class="num"><b>${paid.length}</b></td><td class="num"><b>${money(cash)}</b></td><td class="num"><b>${money(card)}</b></td><td class="num"><b>${refunds ? "−" + money(refunds) : "—"}</b></td><td class="num"><b>${money(cash + card - refunds)}</b></td></tr></tfoot></table>` : "Нет оплат за период"}</div>
-      <div class="panel tbl"><h2>Смены и сверка кассы</h2>${shiftRows ? `<table><thead><tr><th>Смена</th><th>Кассир</th><th>Время</th><th class="num">Наличные</th><th class="num">Карта</th><th class="num">Ожидалось в кассе</th><th class="num">Факт</th><th class="num">Расхождение</th></tr></thead><tbody>${shiftRows}</tbody></table>` : "Нет смен за период"}</div>
+    const dates = ui.period === "custom" ? `<div class="row dates"><label>с <input class="input" type="date" id="rFrom" value="${from}" max="${isoDay(now())}"></label><label>по <input class="input" type="date" id="rTo" value="${to}" max="${isoDay(now())}"></label></div>` : "";
+    const head = `<button class="btn sm ghost" id="prRep">🖨 Печать отчёта</button>${staffOpts}<div class="seg wrap" id="pf">${PERIODS.map(([k, t]) => `<button data-f="${k}" class="${ui.period === k ? "on" : ""}">${t}</button>`).join("")}</div>`;
+    const r = ui.repFor === key ? ui.rep : null;
+    const title = from === to ? new Date(Date.parse(from + "T12:00:00Z")).toLocaleDateString("ru-RU", { day: "2-digit", month: "long", year: "numeric" }) : `${shortDay(from)}.${from.slice(0, 4)} – ${shortDay(to)}.${to.slice(0, 4)}`;
+    if (!r) return shell("Отчёты", head, `${dates}<div class="panel"><div class="empty">Считаем отчёт…</div></div>`);
+    const mo = r.money, vi = r.visits, total = mo.cash + mo.card;
+    const cashierRows = r.cashiers.map((c) => `<tr><td><b>${esc(staffName(c.id))}</b></td><td class="num">${c.bills}</td><td class="num">${money(c.cash)}</td><td class="num">${money(c.card)}</td><td class="num">${c.refunds ? "−" + money(c.refunds) : "—"}</td><td class="num"><b>${money(c.cash + c.card - c.refunds)}</b></td></tr>`).join("");
+    const shiftRows = r.shifts.map((s) => {
+      const diff = s.closedAt ? s.counted - s.expected : null;
+      return `<tr><td>№${s.no}</td><td>${esc(staffName(s.staffId))}</td><td>${dt(s.openedAt)} – ${s.closedAt ? dt(s.closedAt) : `<span class="tag green">открыта</span>`}</td>
+        <td class="num">${s.kids}</td><td class="num">${money(s.cash)}</td><td class="num">${money(s.card)}</td><td class="num">${money(s.expected)}</td>
+        <td class="num">${s.closedAt ? money(s.counted) : "—"}</td><td class="num">${diff === null ? "—" : `<b style="color:${diff ? "var(--danger)" : "var(--ok)"}">${diff > 0 ? "+" : ""}${money(diff)}</b>`}</td></tr>`;
+    }).join("");
+    const payRows = r.payments.map((b) => `<tr><td>${dt(b.at)}</td><td>${esc(b.child)}${b.qty > 1 ? ` <span class="qtag">👧×${b.qty}</span>` : ""}</td><td>№${b.no}<br><small>${esc(b.items)}</small></td><td>${esc(staffName(b.by))}</td>
+      <td><span class="tag ${b.method === "cash" ? "green" : ""}">${{ cash: "💵", card: "💳", mixed: "💵💳" }[b.method] || ""} ${esc(paidHow(b))}</span>${b.discount ? `<br><small>${PPI18N.tr("скидка")} ${money(b.discount)}</small>` : ""}</td><td class="num"><b>${money(b.cash + b.card)}</b></td></tr>`).join("");
+    // Тарифы: сколько детей и на какую сумму (входной тариф), по убыванию выручки
+    const tlist = [...r.tariffs].sort((a, b) => b.sum - a.sum || b.kids - a.kids), maxT = Math.max(1, ...tlist.map((t) => t.sum));
+    const tariffBars = tlist.map((t) => `<div class="hbar wide" title="${esc(t.name)}: ${t.kids} · ${money(t.sum)}"><span>${esc(t.name)}</span><div><i style="width:${(100 * t.sum / maxT).toFixed(1)}%"></i></div><b>${money(t.sum)}</b><small>👧 ${t.kids}</small></div>`).join("");
+    // Дни недели: где выручка выше и ниже
+    const WD = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"], WDF = ["Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"];
+    const wdRows = r.weekdays.map((x) => ({ label: PPI18N.tr(WD[x.w - 1]), sum: x.sum }));
+    const withSales = r.weekdays.filter((x) => x.sum > 0);
+    const best = withSales.length ? withSales.reduce((a, b) => (b.sum > a.sum ? b : a)) : null, worst = withSales.length > 1 ? withSales.reduce((a, b) => (b.sum < a.sum ? b : a)) : null;
+    const wdTable = `<table class="wd"><thead><tr><th>День недели</th><th class="num">Выручка</th><th class="num">Оплат</th><th class="num">Детей</th></tr></thead><tbody>${r.weekdays.map((x) =>
+      `<tr class="${best && x.w === best.w ? "best" : worst && x.w === worst.w ? "worst" : ""}"><td>${PPI18N.tr(WDF[x.w - 1])}${best && x.w === best.w ? " ▲" : worst && x.w === worst.w ? " ▼" : ""}</td><td class="num"><b>${money(x.sum)}</b></td><td class="num">${x.bills}</td><td class="num">${x.kids}</td></tr>`).join("")}</tbody></table>`;
+    const hoursSeen = r.hours.map((h) => h.h), hFrom = Math.min(...hoursSeen, 9), hTo = Math.max(...hoursSeen, 21);
+    const hourRows = []; for (let h = hFrom; h <= hTo; h++) hourRows.push({ label: String(h).padStart(2, "0") + ":00", kids: (r.hours.find((x) => x.h === h) || {}).kids || 0 });
+    const multi = from !== to;
+    return shell("Отчёты", head,
+      `${dates}<div class="panel"><h2>${esc(title)}${who === "all" ? "" : " — " + esc(staffName(who))}</h2><div class="kpis">
+        <div class="kpi hl"><small>Получено всего</small><b>${money(total)}</b></div>
+        <div class="kpi"><small>💵 Наличные</small><b>${money(mo.cash)}</b></div>
+        <div class="kpi"><small>💳 Карта</small><b>${money(mo.card)}</b></div>
+        <div class="kpi"><small>Детей пришло</small><b>${vi.kids}</b>${vi.kids !== vi.visits ? `<small>${vi.visits} посещ.</small>` : ""}</div>
+        <div class="kpi"><small>Средний счёт</small><b>${money(mo.bills ? total / mo.bills : 0)}</b></div>
+        <div class="kpi"><small>в т.ч. продления</small><b>${money(mo.ext)}</b></div>
+        <div class="kpi"><small>Скидки</small><b>${mo.discount ? "−" + money(mo.discount) : "—"}</b></div>
+        <div class="kpi"><small>Возвраты</small><b>${mo.refunds ? "−" + money(mo.refunds) : "—"}</b></div>
+        <div class="kpi"><small>Расходы</small><b>${mo.expenses ? "−" + money(mo.expenses) : "—"}</b></div>
+        <div class="kpi"><small>Результат по внесённым расходам</small><b>${money(total - mo.refunds - mo.expenses)}</b></div>
+      </div><p style="color:var(--muted);font-size:13px">«Результат по внесённым расходам» — не чистая прибыль: учтены только расходы, внесённые в программу. Сейчас на площадке: <b>${vi.floor}</b> · открытые неоплаченные счета: <b>${money(mo.unpaid)}</b>.</p></div>
+      ${multi ? `<div class="grid2">
+        <div class="panel"><h2>Выручка по дням</h2>${barChart(dayRows(from, to, r.days, ["cash", "card"]), ["cash", "card"], money, "Выручка по дням")}</div>
+        <div class="panel"><h2>Дети по дням</h2>${barChart(dayRows(from, to, r.kidsDays, ["kids"]), ["kids"], String, "Дети по дням")}</div></div>` : ""}
+      ${multi ? `<div class="grid2">
+        <div class="panel"><h2>Выручка по дням недели</h2>${best ? `<p class="note" style="margin-top:-6px">Больше всего — <b>${PPI18N.tr(WDF[best.w - 1])}</b> (${money(best.sum)})${worst ? `, меньше всего — <b>${PPI18N.tr(WDF[worst.w - 1])}</b> (${money(worst.sum)})` : ""}.</p>` : ""}${barChart(withSales.length ? wdRows : [], ["sum"], money, "Выручка по дням недели")}</div>
+        <div class="panel tbl"><h2>Дни недели — цифры</h2>${wdTable}</div></div>` : ""}
       <div class="grid2">
-        <div class="panel"><h2>Посещения</h2><div class="kpis">
-          <div class="kpi"><small>Детей пришло</small><b>${kids(started)}</b>${kids(started) !== started.length ? `<small>${started.length} посещ.</small>` : ""}</div><div class="kpi"><small>Детей ушло</small><b>${kids(finished)}</b></div>
-          <div class="kpi"><small>Сейчас на площадке</small><b>${kids(S.visits.filter((v) => !v.exitAt))}</b></div>
-          <div class="kpi"><small>Продлений</small><b>${S.visits.flatMap((v) => v.ext).filter((e) => inPeriod(e.at)).length}</b></div></div></div>
-        <div class="panel tbl"><h2>Популярные тарифы</h2>${popRows ? `<table><tbody>${popRows}</tbody></table>` : "Нет данных"}</div>
-      </div>
-      <div class="panel tbl"><h2>Все оплаты</h2>${payRows ? `<table><thead><tr><th>Время</th><th>Ребёнок</th><th>Счёт</th><th>Кассир</th><th>Способ</th><th class="num">Сумма</th></tr></thead><tbody>${payRows}</tbody></table>` : "Нет оплат за период"}</div>
+        <div class="panel"><h2>Когда приходят дети</h2><p class="note" style="margin-top:-6px">Сколько детей пришло в каждый час — видно часы пик.</p>${barChart(r.hours.length ? hourRows : [], ["kids"], String, "Дети по часам")}</div>
+        <div class="panel"><h2>Какие тарифы продаются больше</h2>${tariffBars ? `<div class="hbars">${tariffBars}</div><p class="note">Выручка по входному тарифу (без продлений) и сколько детей его брали.</p>` : `<div class="empty">Нет данных</div>`}</div></div>
+      <div class="panel tbl"><h2>Касса по кассирам</h2>${cashierRows ? `<table><thead><tr><th>Кассир</th><th class="num">Оплат</th><th class="num">💵 Наличные</th><th class="num">💳 Карта</th><th class="num">Возвраты</th><th class="num">Итого</th></tr></thead><tbody>${cashierRows}</tbody>
+        <tfoot><tr><td><b>Всего</b></td><td class="num"><b>${mo.bills}</b></td><td class="num"><b>${money(mo.cash)}</b></td><td class="num"><b>${money(mo.card)}</b></td><td class="num"><b>${mo.refunds ? "−" + money(mo.refunds) : "—"}</b></td><td class="num"><b>${money(total - mo.refunds)}</b></td></tr></tfoot></table>` : "Нет оплат за период"}</div>
+      <div class="panel tbl"><h2>Смены и сверка кассы</h2>${shiftRows ? `<table><thead><tr><th>Смена</th><th>Кассир</th><th>Время</th><th class="num">Детей</th><th class="num">Наличные</th><th class="num">Карта</th><th class="num">Ожидалось в кассе</th><th class="num">Факт</th><th class="num">Расхождение</th></tr></thead><tbody>${shiftRows}</tbody></table>` : "Нет смен за период"}</div>
+      <div class="panel"><h2>Посещения</h2><div class="kpis">
+        <div class="kpi"><small>Детей пришло</small><b>${vi.kids}</b></div><div class="kpi"><small>Детей ушло</small><b>${vi.left}</b></div>
+        <div class="kpi"><small>Сейчас на площадке</small><b>${vi.floor}</b></div><div class="kpi"><small>Продлений</small><b>${vi.ext}</b></div></div></div>
+      <div class="panel tbl"><h2>Все оплаты${r.payments.length >= 300 ? ` <small style="color:var(--muted)">(последние 300)</small>` : ""}</h2>${payRows ? `<table><thead><tr><th>Время</th><th>Ребёнок</th><th>Счёт</th><th>Кассир</th><th>Способ</th><th class="num">Сумма</th></tr></thead><tbody>${payRows}</tbody></table>` : "Нет оплат за период"}</div>
       <div class="panel tbl"><h2>Журнал действий</h2><table><tbody>${S.log.slice(0, 25).map((l) => `<tr><td>${dt(l.at)}</td><td>${esc(staffName(l.staffId))}</td><td><b>${esc(l.action)}</b></td><td>${esc(l.detail)}</td></tr>`).join("") || "<tr><td>Пока пусто</td></tr>"}</tbody></table></div>`);
   }
-  // Отчёт за выбранный день / период (с фильтром по кассиру) — на чековый принтер
+  // Отчёт за выбранный период (с фильтром по кассиру) — на чековый принтер
   function printDayReport() {
-    const who = ui.repStaff || "all", mine = (sid) => who === "all" || sid === who;
-    const paid = S.bills.filter((b) => b.status === "paid" && inPeriod(b.paidAt) && mine(b.paidBy));
-    const sum = (k) => paid.reduce((a, b) => a + (b[k] || 0), 0), cash = sum("cash"), card = sum("card"), disc = sum("discount");
-    const refunds = S.refunds.filter((r) => inPeriod(r.at) && mine(r.staffId)).reduce((a, r) => a + r.amount, 0);
-    const exp = S.expenses.filter((e) => inPeriod(e.at) && mine(e.staffId)).reduce((a, e) => a + e.amount, 0);
-    const started = S.visits.filter((v) => inPeriod(v.start) && mine(v.staffId)), kids = started.reduce((n, v) => n + qtyOf(v), 0);
-    const by = {};
-    paid.forEach((b) => { const r = (by[b.paidBy] = by[b.paidBy] || { cash: 0, card: 0 }); r.cash += b.cash || 0; r.card += b.card || 0; });
-    const title = { today: "за сегодня", yesterday: "за вчера", week: "за 7 дней" }[ui.period] || "";
+    const r = ui.rep; if (!r) return;
+    const who = ui.repStaff || "all", mo = r.money;
+    const per = r.from === r.to ? new Date(Date.parse(r.from + "T12:00:00Z")).toLocaleDateString("ru-RU") : `${shortDay(r.from)}.${r.from.slice(0, 4)} – ${shortDay(r.to)}.${r.to.slice(0, 4)}`;
     sendToPrinter([
-      R.title(S.settings.venue), R.center(`Отчёт ${title}`), R.center(ui.period === "week" ? `по ${new Date(now()).toLocaleDateString("ru-RU", { timeZone: TZ })}` : new Date(ui.period === "yesterday" ? now() - 86400000 : now()).toLocaleDateString("ru-RU", { timeZone: TZ })),
-      ...(who !== "all" ? [R.center(`Кассир: ${staffName(who)}`)] : []), R.hr(),
-      R.row("Детей пришло", String(kids)), ...(started.length !== kids ? [R.row("Посещений", String(started.length))] : []), R.row("Оплаченных счетов", String(paid.length)), R.hr(),
-      R.big("ВЫРУЧКА", money(cash + card)), R.row("Наличные", money(cash)), R.row("Карта", money(card)),
-      ...(disc ? [R.row("Скидки", "−" + money(disc))] : []), ...(refunds ? [R.row("Возвраты", "−" + money(refunds))] : []), ...(exp ? [R.row("Расходы", "−" + money(exp))] : []), R.hr(),
-      ...(who === "all" && Object.keys(by).length ? [R.text("По кассирам:"), ...Object.entries(by).map(([sid, r]) => R.row(staffName(sid), money(r.cash + r.card))), R.hr()] : []),
+      R.title(S.settings.venue), R.center("Отчёт"), R.center(per), ...(who !== "all" ? [R.center(`Кассир: ${staffName(who)}`)] : []), R.hr(),
+      R.row("Детей пришло", String(r.visits.kids)), ...(r.visits.visits !== r.visits.kids ? [R.row("Посещений", String(r.visits.visits))] : []), R.row("Оплаченных счетов", String(mo.bills)), R.hr(),
+      R.big("ВЫРУЧКА", money(mo.cash + mo.card)), R.row("Наличные", money(mo.cash)), R.row("Карта", money(mo.card)),
+      ...(mo.discount ? [R.row("Скидки", "−" + money(mo.discount))] : []), ...(mo.refunds ? [R.row("Возвраты", "−" + money(mo.refunds))] : []), ...(mo.expenses ? [R.row("Расходы", "−" + money(mo.expenses))] : []), R.hr(),
+      ...(who === "all" && r.cashiers.length ? [R.text("По кассирам:"), ...r.cashiers.map((c) => R.row(staffName(c.id), money(c.cash + c.card))), R.hr()] : []),
       R.center(`Напечатано ${dt(now())}`),
     ]);
   }
@@ -1235,6 +1295,10 @@
     $("#prRep").onclick = printDayReport;
     $("#pf").onclick = (e) => { const b = e.target.closest("[data-f]"); if (b) { ui.period = b.dataset.f; render(); } };
     $("#rs").onchange = (e) => { ui.repStaff = e.target.value; render(); };
+    const f = $("#rFrom"), t = $("#rTo");
+    if (f) f.onchange = () => { ui.repFrom = f.value; if (ui.repTo && ui.repTo < f.value) ui.repTo = f.value; render(); };
+    if (t) t.onchange = () => { ui.repTo = t.value; if (ui.repFrom && ui.repFrom > t.value) ui.repFrom = t.value; render(); };
+    mountCharts();
   }
 
   function viewTariffs() {

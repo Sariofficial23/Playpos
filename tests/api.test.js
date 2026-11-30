@@ -238,6 +238,29 @@ test("PlayPos API", { skip }, async (t) => {
     assert.equal(st.payments.filter((p) => p.clientId === clientId).length, 2);
   });
 
+  await t.test("отчёт за период: суммы и дети совпадают с базой; права и даты проверяются", async () => {
+    const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Tashkent" });
+    const r = await call(handler, owner, { op: "report.range", from: today, to: today });
+    assert.equal(r.status, 200);
+    const [db1] = await sql`select coalesce(sum(paid_cash),0)::int as cash, coalesce(sum(paid_card),0)::int as card, count(*)::int as n from bills
+      where status = 'paid' and (paid_at at time zone 'Asia/Tashkent')::date = ${today}::date and tenant_id = (select tenant_id from users where login = 'owner')`;
+    const [db2] = await sql`select coalesce(sum(qty),0)::int as kids from visits
+      where (start_at at time zone 'Asia/Tashkent')::date = ${today}::date and tenant_id = (select tenant_id from users where login = 'owner')`;
+    assert.deepEqual([r.data.money.cash, r.data.money.card, r.data.money.bills, r.data.visits.kids], [db1.cash, db1.card, db1.n, db2.kids]);
+    assert.equal(r.data.days.reduce((a, d) => a + d.cash + d.card, 0), db1.cash + db1.card);
+    assert.ok(r.data.hours.length && r.data.tariffs.length && r.data.cashiers.length && r.data.payments.length);
+    assert.equal(r.data.weekdays.length, 7);
+    assert.equal(r.data.weekdays.reduce((x, w) => x + w.sum, 0), db1.cash + db1.card);
+    assert.ok(r.data.tariffs.some((t) => t.sum > 0));
+    const month = await call(handler, owner, { op: "report.range", from: today.slice(0, 8) + "01", to: today });
+    assert.ok(month.data.money.cash + month.data.money.card >= db1.cash + db1.card);
+    await call(handler, owner, { op: "staff.save", name: "Rep", login: "repcash", password: "1234", role: "cashier" });
+    const cashier = (await call(handler, null, { op: "login", login: "repcash", password: "1234" })).cookie;
+    assert.equal((await call(handler, cashier, { op: "report.range", from: today, to: today })).status, 403);
+    assert.equal((await call(handler, owner, { op: "report.range", from: today, to: "2020-01-01" })).status, 400);
+    assert.equal((await call(handler, owner, { op: "report.range", from: "2020-01-01", to: today })).status, 400); // больше года
+  });
+
   await t.test("Telegram-бот: итоги от программы, вход клиента логином и паролем, отчёты, администратор и заявки", async () => {
     process.env.TELEGRAM_BOT_TOKEN = "123:test";
     const sent = [];

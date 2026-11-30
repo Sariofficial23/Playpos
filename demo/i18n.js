@@ -56,6 +56,13 @@
     "Нет связи с сервером PlayPos. Для сброса пароля нужен интернет": "PlayPos serveri bilan aloqa yo'q. Parolni tiklash uchun internet kerak",
     "Код недействителен. Попросите в PlayPos новый код": "Kod yaroqsiz. PlayPos'dan yangi kod so'rang", "Неверный код. Осталось попыток:": "Kod noto'g'ri. Qolgan urinishlar:",
     // Группа детей
+    "Выручка по дням недели": "Hafta kunlari bo'yicha tushum", "Дни недели — цифры": "Hafta kunlari — raqamlar", "День недели": "Hafta kuni", "Оплат": "To'lovlar", "Больше всего —": "Eng ko'p —", "меньше всего —": "eng kam —",
+    "Какие тарифы продаются больше": "Qaysi tariflar ko'proq sotiladi", "Выручка по входному тарифу (без продлений) и сколько детей его брали.": "Kirish tarifi bo'yicha tushum (uzaytirishsiz) va uni nechta bola olgani.",
+    "Пн": "Du", "Вт": "Se", "Ср": "Cho", "Чт": "Pa", "Пт": "Ju", "Сб": "Sha", "Вс": "Ya", "Понедельник": "Dushanba", "Вторник": "Seshanba", "Среда": "Chorshanba", "Четверг": "Payshanba", "Пятница": "Juma", "Суббота": "Shanba", "Воскресенье": "Yakshanba",
+    "Этот месяц": "Shu oy", "Прошлый месяц": "O'tgan oy", "Даты": "Sanalar", "Считаем отчёт…": "Hisobot hisoblanmoqda…", "Выручка по дням": "Kunlar bo'yicha tushum", "Дети по дням": "Kunlar bo'yicha bolalar",
+    "Когда приходят дети": "Bolalar qachon keladi", "Сколько детей пришло в каждый час — видно часы пик.": "Har soatda nechta bola kelgani — eng gavjum soatlar ko'rinadi.", "Число детей по тарифу.": "Tarif bo'yicha bolalar soni.",
+    "Средний счёт": "O'rtacha hisob", "Нет данных за период": "Davr uchun ma'lumot yo'q", "всего": "jami", "макс.": "maks.", "Дата «по» раньше даты «с»": "«Gacha» sanasi «dan» sanasidan oldin", "Период — не больше года": "Davr — bir yildan oshmasin",
+    "Сейчас на площадке:": "Hozir maydonchada:", "открытые неоплаченные счета:": "ochiq to'lanmagan hisoblar:", "(последние 300)": "(oxirgi 300)",
     "🖨 Печать отчёта": "🖨 Hisobotni chop etish", "🖨 Отчёт смены сейчас": "🖨 Smena hisoboti hozir", "Детей принято": "Qabul qilingan bolalar", "Выручка смены": "Smena tushumi", "Выручка": "Tushum", "Печать отчёта смены": "Smena hisobotini chop etish",
     "Отчёт о закрытии смены": "Smenani yopish hisoboti", "Промежуточный отчёт смены": "Smenaning oraliq hisoboti", "Оплаченных счетов": "To'langan hisoblar", "Посещений": "Tashriflar", "ВЫРУЧКА": "TUSHUM", "Начальный остаток": "Boshlang'ich qoldiq",
     "Ожидается в кассе": "Kassada kutilmoqda", "Фактически": "Haqiqatda", "Расхождение": "Farq", "Напечатано": "Chop etildi", "смена открыта": "smena ochiq", "По кассирам:": "Kassirlar bo'yicha:", "Расходы из кассы": "Kassadan xarajatlar",
