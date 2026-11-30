@@ -196,6 +196,9 @@ test("PlayPos API", { skip }, async (t) => {
     const created = await call(handler, adm, { op: "admin.clientCreate", venue: "Kids Jungle", contact: "Азиз", phone: "+998901234567", login: "kidsjungle", password: "client123", period: "1", amount: 300000 });
     assert.equal(created.status, 200);
     const clientId = created.data.id;
+    // пароль активации можно посмотреть в админке (только вошедшему администратору)
+    assert.equal((await call(handler, null, { op: "admin.clientPassword", id: clientId })).status, 401);
+    assert.equal((await call(handler, adm, { op: "admin.clientPassword", id: clientId })).data.password, "client123");
     // активация на компьютере A, повтор на компьютере B запрещён
     const act = await call(handler, null, { op: "license.activate", login: "kidsjungle", password: "client123", deviceId: "device-AAAA" });
     assert.equal(act.status, 200);
@@ -248,6 +251,7 @@ test("PlayPos API", { skip }, async (t) => {
       const act = (await call(handler, null, { op: "license.activate", login: "botpark", password: "botpass123", deviceId: "device-BOT1" })).data;
       const report = await buildReport();
       assert.ok(report.venue && report.days && report.shifts.length);
+      assert.ok(report.staff.length && report.staff.every((u) => u.login && !("pass_hash" in u)));
       assert.equal((await call(handler, null, { op: "license.report", clientId: cl.data.id, deviceId: "device-BOT1", deviceKey: "wrong-key-123", report })).status, 403);
       assert.equal((await call(handler, null, { op: "license.report", clientId: cl.data.id, deviceId: "device-BOT1", deviceKey: act.deviceKey, report })).status, 200);
       let id = 1;

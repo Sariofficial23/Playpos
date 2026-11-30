@@ -246,6 +246,13 @@
     modal(`<div class="dlg wide"><h2>${esc(c.venue)}</h2>
       <div class="summary">Статус: <span class="tag ${st.cls}">${st.t}</span> · ${c.lifetime ? "бессрочно" : "оплачено до <b>" + date(c.until) + "</b>"}<br>
         Логин: <code>${esc(c.login)}</code> · Программа: ${c.deviceBound ? "активирована " + dt(c.activatedAt) : "не активирована"}${c.lastSeen ? " · на связи " + dt(c.lastSeen) : ""}${c.appVersion ? " · версия " + esc(c.appVersion) : ""}</div>
+      <div class="summary"><b>Вход в программу (активация)</b><br>
+        Логин: <code>${esc(c.login)}</code> · Пароль: ${c.hasPass ? `<code id="uPw">••••••••</code> <button type="button" class="btn sm ghost" id="uShow">Показать</button> <button type="button" class="btn sm ghost" id="uCopy">Скопировать</button>`
+          : `<span style="color:var(--muted)">не сохранён (клиент создан раньше) — задайте новый пароль ниже, тогда его можно будет смотреть здесь</span>`}</div>
+      <div class="summary"><b>Сотрудники кассы</b>${c.staff ? ` <span style="color:var(--muted)">· данные на ${dt(c.staffAt)}</span>` : ""}<br>
+        ${c.staff ? `<table style="width:100%;margin-top:6px"><tbody>${c.staff.map((u) => `<tr><td>${esc(u.name)}</td><td>${{ owner: "Владелец", admin: "Администратор", cashier: "Кассир" }[u.role] || esc(u.role)}</td><td><code>${esc(u.login)}</code></td><td>${u.active ? "" : "заблокирован"}</td></tr>`).join("")}</tbody></table>`
+          : `<span style="color:var(--muted)">появятся, когда программа клиента обновится и выйдет в интернет</span>`}
+        <p class="note" style="margin:6px 0 0">Пароли кассиров и администраторов кассы хранятся только на компьютере площадки в зашифрованном виде — их не видит никто. Забыли PIN сотрудника — владелец меняет его в «Сотрудниках»; забыли пароль владельца — «Сбросить пароль владельца».</p></div>
       <div class="grid2">
         <div><label class="f">Название площадки</label><input class="input" id="uV" value="${esc(c.venue)}" maxlength="80"></div>
         <div><label class="f">Контактное лицо</label><input class="input" id="uC" value="${esc(c.contact)}" maxlength="60"></div>
@@ -265,6 +272,11 @@
       $("[data-x]", m).onclick = close;
       $("#gen", m).onclick = () => ($("#uW", m).value = genPass());
       $("#uExt", m).onclick = () => extendDialog(c);
+      const getPw = async () => { try { return (await api("admin.clientPassword", { id: c.id })).password; } catch (e) { toast(e.message, "bad"); return null; } };
+      const show = $("#uShow", m);
+      if (show) show.onclick = async () => { const p = await getPw(); if (p) { $("#uPw", m).textContent = p; show.remove(); } };
+      const cp = $("#uCopy", m);
+      if (cp) cp.onclick = async () => { const p = await getPw(); if (!p) return; try { await navigator.clipboard.writeText(`Логин: ${c.login}\nПароль: ${p}`); toast("Логин и пароль скопированы"); } catch (e) { $("#uPw", m).textContent = p; } };
       const rst = $("#uRst", m);
       if (rst) rst.onclick = async () => {
         if (!confirm("Выдать одноразовый код сброса пароля владельца? Код действует 24 часа и только на компьютере этого клиента.")) return;
