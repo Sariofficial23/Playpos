@@ -235,5 +235,42 @@ test("PlayPos API", { skip }, async (t) => {
     assert.equal(st.payments.filter((p) => p.clientId === clientId).length, 2);
   });
 
+  await t.test("Telegram-бот: итоги от программы, вход клиента логином и паролем, отчёты, администратор и заявки", async () => {
+    process.env.TELEGRAM_BOT_TOKEN = "123:test";
+    const sent = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = async (url, opts) => { const body = JSON.parse(opts.body); sent.push({ method: url.split("/").pop(), ...body }); return { json: async () => ({ ok: true, result: {} }) }; };
+    try {
+      const { handleUpdate } = await import("../lib/tg.js");
+      const { buildReport } = await import("../lib/report.js");
+      const adm = (await call(handler, null, { op: "admin.login", email: "me@playpos.uz", password: "newadmin123" })).cookie;
+      const cl = await call(handler, adm, { op: "admin.clientCreate", venue: "Bot Park", contact: "B", phone: "+998900000000", login: "botpark", password: "botpass123", period: "1", amount: 1 });
+      const act = (await call(handler, null, { op: "license.activate", login: "botpark", password: "botpass123", deviceId: "device-BOT1" })).data;
+      const report = await buildReport();
+      assert.ok(report.venue && report.days && report.shifts.length);
+      assert.equal((await call(handler, null, { op: "license.report", clientId: cl.data.id, deviceId: "device-BOT1", deviceKey: "wrong-key-123", report })).status, 403);
+      assert.equal((await call(handler, null, { op: "license.report", clientId: cl.data.id, deviceId: "device-BOT1", deviceKey: act.deviceKey, report })).status, 200);
+      let id = 1;
+      const msg = async (text, chat = 777) => { sent.length = 0; await handleUpdate({ message: { message_id: id++, chat: { id: chat, type: "private" }, text } }); return sent.filter((x) => x.method === "sendMessage").map((x) => x.text).join("\n"); };
+      assert.match(await msg("/start"), /логин/);
+      await msg("botpark");
+      assert.match(await msg("wrongpass"), /Неверный логин или пароль/);
+      await msg("botpark");
+      const ok = await msg("botpass123");
+      assert.ok(sent.some((x) => x.method === "deleteMessage")); // сообщение с паролем удалено
+      assert.match(ok, /Bot Park/); assert.match(ok, /Сегодня/); assert.match(ok, /Детей/);
+      assert.match(await msg("🧾 Смены"), /Смена №/);
+      assert.match(await msg("🗓 7 дней"), /По дням/);
+      assert.match(await msg("🚪 Выйти"), /вышли/);
+      // администратор PlayPos: клиенты и уведомление о заявке
+      await msg("/start", 888); await msg("me@playpos.uz", 888);
+      assert.match(await msg("newadmin123", 888), /администратор/);
+      assert.match(await msg("👥 Клиенты", 888), /Bot Park/);
+      sent.length = 0;
+      await call(handler, null, { op: "lead.create", name: "Лейла", phone: "+998901234599", venue: "", message: "" });
+      assert.ok(sent.some((x) => x.method === "sendMessage" && x.chat_id === 888 && /Новая заявка/.test(x.text)));
+    } finally { globalThis.fetch = realFetch; delete process.env.TELEGRAM_BOT_TOKEN; }
+  });
+
   await sql.end();
 });

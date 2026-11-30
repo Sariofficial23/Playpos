@@ -2,12 +2,31 @@
   "outputDirectory": "demo",
   "buildCommand": null,
   "cleanUrls": true,
-  "functions": { "api/rpc.js": { "maxDuration": 15 } },
+  "functions": {
+    "api/rpc.js": {
+      "maxDuration": 15
+    },
+    "api/tg.js": {
+      "maxDuration": 15
+    }
+  },
   "headers": [
-    { "source": "/(.*)", "headers": [
-      { "key": "X-Content-Type-Options", "value": "nosniff" },
-      { "key": "Referrer-Policy", "value": "same-origin" },
-      { "key": "X-Frame-Options", "value": "DENY" }
-    ] }
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "same-origin"
+        },
+        {
+          "key": "X-Frame-Options",
+          "value": "DENY"
+        }
+      ]
+    }
   ]
 }

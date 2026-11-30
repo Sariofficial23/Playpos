@@ -81,7 +81,15 @@ export async function createLicense({ dir, serverUrl, appVersion }) {
     catch (e) { if (!e.status) throw new Error("Нет связи с сервером PlayPos. Для сброса пароля нужен интернет"); throw e; }
   }
 
+  // Итоги площадки для Telegram-бота владельца; нет интернета — просто пропускаем, отправим в следующий раз
+  async function pushReport(report) {
+    const p = payload();
+    if (!p || !st.deviceKey || !report) return false;
+    try { await remote("license.report", { clientId: p.clientId, deviceId: st.deviceId, deviceKey: st.deviceKey, report }); return true; }
+    catch (e) { return false; }
+  }
+
   refresh();
   const timer = setInterval(refresh, REFRESH_MS);
-  return { status, activate, refresh, ownerReset, deviceId: st.deviceId, stop: () => clearInterval(timer) };
+  return { status, activate, refresh, ownerReset, pushReport, deviceId: st.deviceId, stop: () => clearInterval(timer) };
 }

@@ -49,8 +49,14 @@ export async function startCore({ dataDir, backupDir, webRoot, port = 3700, host
   const timer = setInterval(() => dailyBackup().catch((e) => console.error("backup", e)), 6 * 3600 * 1000);
   dailyBackup().catch((e) => console.error("backup", e));
 
+  // Итоги для Telegram-бота владельца: через минуту после запуска и затем каждые 10 минут
+  const { buildReport } = await import("./app/lib/report.js");
+  const sendReport = () => buildReport().then((r) => license.pushReport(r)).catch((e) => console.error("report", e?.message));
+  const reportFirst = setTimeout(sendReport, 60 * 1000);
+  const reportTimer = setInterval(sendReport, 10 * 60 * 1000);
+
   async function stop() {
-    clearInterval(timer);
+    clearInterval(timer); clearTimeout(reportFirst); clearInterval(reportTimer);
     license.stop();
     await new Promise((ok) => http.close(ok));
     try { await db().end({ timeout: 2 }); } catch (e) {}
