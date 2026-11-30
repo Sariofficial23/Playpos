@@ -62,7 +62,8 @@
         <label style="${lb}">Код установки</label><input class="input" id="tk" type="password" style="width:100%">` : ""}
       <label style="${lb}">Почта</label><input class="input" id="em" type="email" autocomplete="username" style="width:100%" autofocus>
       <label style="${lb}">Пароль${needsSetup ? " (минимум 8 символов)" : ""}</label><input class="input" id="pw" type="password" autocomplete="${needsSetup ? "new-password" : "current-password"}" style="width:100%">
-      <button class="btn big" id="go">${needsSetup ? "Создать и войти" : "Войти"}</button></div></div>`;
+      <button class="btn big" id="go">${needsSetup ? "Создать и войти" : "Войти"}</button>
+      ${needsSetup ? "" : `<button class="btn ghost sm" id="fg" style="margin-top:12px">Забыли пароль?</button>`}</div></div>`;
     const go = async () => {
       const b = $("#go"); b.disabled = true;
       try {
@@ -72,6 +73,32 @@
     };
     $("#go").onclick = go;
     $("#pw").onkeydown = (e) => { if (e.key === "Enter") go(); };
+    const fg = $("#fg"); if (fg) fg.onclick = resetView;
+  }
+
+  // Сброс пароля админ-панели кодом установки (SETUP_TOKEN из Vercel → Settings → Environment Variables)
+  function resetView() {
+    const lb = "display:block;font-weight:800;font-size:14px;margin:12px 0 6px";
+    $("#root").innerHTML = `<div class="login"><div class="login-box">
+      <h2 style="margin:0 0 6px">Сброс пароля админ-панели</h2>
+      <p style="color:var(--muted);margin:0">Нужен код установки — SETUP_TOKEN из настроек проекта на Vercel (Settings → Environment Variables).</p>
+      <label style="${lb}">Код установки</label><input class="input" id="tk" type="password" autocomplete="off" style="width:100%" autofocus>
+      <label style="${lb}">Почта (если помните)</label><input class="input" id="em" type="email" autocomplete="username" style="width:100%">
+      <label style="${lb}">Новый пароль (минимум 8 символов)</label><input class="input" id="pw" type="password" autocomplete="new-password" style="width:100%">
+      <label style="${lb}">Повторите пароль</label><input class="input" id="pw2" type="password" autocomplete="new-password" style="width:100%">
+      <button class="btn big" id="go">Сменить пароль и войти</button>
+      <button class="btn ghost sm" id="back" style="margin-top:12px">← Назад ко входу</button></div></div>`;
+    $("#back").onclick = () => viewLogin(false);
+    $("#go").onclick = async () => {
+      const b = $("#go");
+      if ($("#pw").value.length < 8) return toast("Пароль — минимум 8 символов", "bad");
+      if ($("#pw").value !== $("#pw2").value) return toast("Пароли не совпадают", "bad");
+      b.disabled = true;
+      try {
+        const out = await api("admin.reset", { token: $("#tk").value, email: $("#em").value, password: $("#pw").value });
+        await refresh(); render(); toast(`Пароль изменён. Ваша почта для входа: ${out.email}`);
+      } catch (e) { toast(e.message, "bad"); b.disabled = false; }
+    };
   }
 
   /* ---------- Кабинет ---------- */

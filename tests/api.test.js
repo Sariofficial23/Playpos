@@ -183,7 +183,14 @@ test("PlayPos API", { skip }, async (t) => {
     const crypto = await import("node:crypto");
     const setupA = await call(handler, null, { op: "admin.setup", token: "test-setup-token", email: "me@playpos.uz", password: "adminpass1" });
     assert.equal(setupA.status, 200);
-    const adm = setupA.cookie;
+    let adm = setupA.cookie;
+    // забыли пароль админ-панели: сброс кодом установки, почту можно не вводить (администратор один)
+    assert.equal((await call(handler, null, { op: "admin.reset", token: "wrong-token-xx", password: "newadmin123" })).status, 403);
+    const rs = await call(handler, null, { op: "admin.reset", token: "test-setup-token", email: "", password: "newadmin123" });
+    assert.equal(rs.status, 200);
+    const relog = await call(handler, null, { op: "admin.login", email: rs.data.email, password: "newadmin123" });
+    assert.equal(relog.status, 200);
+    adm = relog.cookie; // старые входы в админку после сброса закрыты
     assert.equal((await call(handler, null, { op: "admin.setup", token: "test-setup-token", email: "x@y.uz", password: "adminpass1" })).status, 409);
     assert.equal((await call(handler, owner, { op: "admin.state" })).status, 401); // сессия кассы не даёт доступ к админке
     const created = await call(handler, adm, { op: "admin.clientCreate", venue: "Kids Jungle", contact: "Азиз", phone: "+998901234567", login: "kidsjungle", password: "client123", period: "1", amount: 300000 });
