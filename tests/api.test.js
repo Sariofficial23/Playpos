@@ -156,6 +156,32 @@ test("PlayPos API", { skip }, async (t) => {
     assert.deepEqual(refs.map((r) => [r.method, Number(r.amount)]), [["card", tariff30.price - 1000], ["cash", 1000]]);
   });
 
+  await t.test("уменьшить время: неоплаченный счёт пересчитывается, по оплаченному — возврат разницы, дороже — доплата", async () => {
+    const st0 = (await call(handler, owner, { op: "state" })).data;
+    const t60 = st0.tariffs.find((x) => x.minutes === 60), t30x = st0.tariffs.find((x) => x.minutes === 30), t10x = st0.tariffs.find((x) => x.minutes === 10);
+    await call(handler, owner, { op: "shift.open", openingCash: 0 });
+    // не оплачено: 1 час → 30 минут
+    const a1 = (await call(handler, owner, { op: "visit.create", child: "Час-1", tariffId: t60.id })).data;
+    assert.equal((await call(handler, owner, { op: "visit.retariff", visitId: a1.visitId, tariffId: t30x.id })).status, 200);
+    let s1 = (await call(handler, owner, { op: "state" })).data;
+    assert.deepEqual(s1.bills.find((b) => b.id === a1.billId).items.map((i) => [i.title, i.amount]), [["30 минут", t30x.price]]);
+    const v1 = s1.visits.find((x) => x.id === a1.visitId);
+    assert.equal(v1.end - v1.start, 30 * 60000);
+    // оплачено наличными: 1 час → 30 минут, возврат разницы
+    const a2 = (await call(handler, owner, { op: "visit.create", child: "Час-2", tariffId: t60.id })).data;
+    await call(handler, owner, { op: "bills.pay", billIds: [a2.billId], method: "cash" });
+    const r2 = await call(handler, owner, { op: "visit.retariff", visitId: a2.visitId, tariffId: t30x.id });
+    assert.equal(r2.data.refund, t60.price - t30x.price);
+    const ref = await sql`select method, amount from refunds where bill_id = ${a2.billId}`;
+    assert.deepEqual(ref.map((x) => [x.method, Number(x.amount)]), [["cash", t60.price - t30x.price]]);
+    // дороже: 30 минут → 1 час — доплата в счёт
+    const r3 = await call(handler, owner, { op: "visit.retariff", visitId: a2.visitId, tariffId: t60.id });
+    assert.equal(r3.data.extra, t60.price - t30x.price);
+    // уже играет 40 минут — 10 минут поставить нельзя
+    await sql`update visits set start_at = now() - interval '40 minutes' where id = ${a2.visitId}`;
+    assert.equal((await call(handler, owner, { op: "visit.retariff", visitId: a2.visitId, tariffId: t10x.id })).status, 400);
+  });
+
   await t.test("площадки изолированы: чужие данные не видны и не меняются", async () => {
     const [tb] = await sql`insert into tenants (name) values ('B') returning id`;
     const { default: bcrypt } = await import("bcryptjs");

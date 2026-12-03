@@ -334,6 +334,53 @@
     });
   }
 
+  // Уменьшить время (сменить тариф): взяли 1 час, уходят через 30 минут — пересчёт счёта или возврат разницы
+  function retariffDialog(v) {
+    if (!can("extend")) return toast("Нет права на продление", "bad");
+    if (isOpenRate(v)) return toast("Поминутный тариф менять не нужно — сумма считается при выходе", "warn");
+    if (v.overFrom) return toast("Ребёнок уже продолжает по минутам — доплата посчитается в счёте", "warn");
+    const base = S.bills.filter((b) => b.visitId === v.id && b.status !== "cancelled").flatMap((b) => b.items.map((i) => ({ ...i, paid: b.status === "paid" }))).find((i) => i.kind === "base");
+    if (!base) return toast("Счёт посещения не найден", "bad");
+    if (v.baseAmount != null) base.amount = v.baseAmount; // после прошлой смены тарифа клиент платит уже другую сумму
+    const extMin = v.ext.reduce((a, e) => a + e.minutes, 0), played = Math.floor((now() - v.start) / MIN);
+    const tariffs = activeTariffs("base").filter((t) => !t.perMinute);
+    let sel = (tariffs.find((t) => t.name !== v.tariffName && t.minutes < v.minutes && t.minutes + extMin + 5 >= played) || {}).id;
+    modal(`<div class="dlg">
+      <h2>⏪ Уменьшить время — ${esc(v.child)}</h2>
+      <div class="summary">Сейчас: <b>${esc(v.tariffName)}</b>${qtyOf(v) > 1 ? ` × ${qtyOf(v)}` : ""} · ${money(base.amount)} · ${base.paid ? "оплачено" : "не оплачено"}<br>Играет уже <b>${clock(now() - v.start)}</b> (с ${hm(v.start)})</div>
+      <label class="f">Новый тариф</label><div class="picks" id="rtT"></div>
+      <div class="summary" id="rtSum"></div>
+      <div class="foot"><button class="btn ghost" data-x>Отмена</button><button class="btn" id="rtOk">Сменить тариф</button></div></div>`, (m) => {
+      const draw = () => {
+        $("#rtT", m).innerHTML = tariffs.map((t) => {
+          const off = t.minutes + extMin + 5 < played;
+          return `<button class="pick ${t.id === sel ? "on" : ""}" data-t="${t.id}" ${off ? "disabled title=\"Ребёнок уже играет дольше\"" : ""}><b>${esc(t.name)}${t.name === v.tariffName ? " ✓" : ""}</b><small>${money(t.price * qtyOf(v))}</small></button>`;
+        }).join("");
+        const t = tariffs.find((x) => x.id === sel);
+        if (!t) { $("#rtSum", m).innerHTML = "Выберите тариф."; $("#rtOk", m).disabled = true; return; }
+        const amount = t.price * qtyOf(v), diff = amount - base.amount, end = v.start + (t.minutes + extMin) * MIN;
+        $("#rtOk", m).disabled = t.name === v.tariffName && diff === 0;
+        $("#rtSum", m).innerHTML = `Новое окончание: <b>${hm(end)}</b>${end < now() ? ` <span class="tag red">время уже вышло</span>` : ""}<br>` +
+          (!base.paid ? `Счёт станет: <b>${money(amount)}</b> (было ${money(base.amount)})`
+            : diff < 0 ? `<b style="color:var(--danger)">Вернуть клиенту: ${money(-diff)}</b> — возврат запишется в смену${can("refunds") ? "" : ". Нужен сотрудник с правом «Возвраты»"}`
+            : diff > 0 ? `Доплата: <b>+${money(diff)}</b> — добавится в счёт` : "Сумма не меняется");
+      };
+      draw();
+      $("#rtT", m).onclick = (e) => { const b = e.target.closest("[data-t]"); if (b && !b.disabled) { sel = b.dataset.t; draw(); } };
+      $("[data-x]", m).onclick = close;
+      $("#rtOk", m).onclick = async (e) => {
+        const t = tariffs.find((x) => x.id === sel); if (!t) return;
+        if (base.paid && t.price * qtyOf(v) < base.amount && !requireShift()) return;
+        busy(e.target, true);
+        const out = await act("visit.retariff", { visitId: v.id, tariffId: t.id });
+        if (!out) return busy(e.target, false);
+        delete ui.notified[v.id + "w"]; delete ui.notified[v.id + "e"];
+        close();
+        toast(`${esc(v.child)}: ${esc(t.name)}` + (out.refund ? ` · ${PPI18N.tr("вернуть клиенту")} ${money(out.refund)}` : out.extra ? ` · ${PPI18N.tr("доплата")} ${money(out.extra)}` : ""), out.refund ? "warn" : "");
+      };
+    });
+  }
+
   const ICON_CASH = `<svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="16" height="11" rx="2"/><path d="M6 7V5.5A1.5 1.5 0 0 1 7.5 4H20a2 2 0 0 1 2 2v9a1.5 1.5 0 0 1-1.5 1.5H18"/><circle cx="10" cy="12.5" r="2.2"/></svg>`;
   const ICON_CARD = `<svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="2" y="5" width="20" height="14" rx="2.5"/><path d="M2 10h20"/></svg>`;
   const methodName = (m) => ({ cash: "Наличные", card: "Карта", mixed: "Наличные + карта" })[m] || "—";
@@ -921,7 +968,7 @@
       <div class="meta">${vip ? `вход ${hm(v.start)} · ${esc(v.tariffName)} · ${money(v.rate)}/мин` : `${hm(v.start)} → ${hm(v.end)} · ${esc(v.tariffName)}${v.ext.length ? ` · продлений: ${v.ext.length}` : ""}`}</div>
       <div class="acts">
         ${cont ? `<button class="btn sm wide" data-a="cont">▶ Продолжить</button>` : ""}
-        ${can("extend") && !vip && !going ? `<button class="btn sm extend wide" data-a="extend">⏩ Продлить</button>` : ""}
+        ${can("extend") && !vip && !going ? `<button class="btn sm extend wide" data-a="extend">⏩ Продлить</button><button class="btn sm ghost" data-a="less">⏪ Уменьшить</button>` : ""}
         ${can("finish") ? `<button class="btn sm" data-a="finish">Завершить</button>` : ""}
         ${can("pay") && !paid ? `<button class="btn sm sun" data-a="bill">Счёт</button>` : ""}
         ${can("print") ? `<button class="btn sm ghost" data-a="print">Талон</button>` : ""}
@@ -956,7 +1003,7 @@
         ${vip ? `<span class="vipcost" title="Сумма на сейчас" data-s="${v.id}">${money(openDue(v))}</span>` : `
         ${going ? `<span class="vipcost over" title="Доплата на сейчас" data-s="${v.id}">${money(overDue(v))}</span>`
           : cont ? `<button class="btn sm" data-a="cont">▶ Продолжить</button>`
-          : can("extend") ? `<button class="btn sm extend" data-a="extend">⏩ Продлить</button>` : ""}
+          : can("extend") ? `<button class="btn sm ghost" data-a="less" title="Уменьшить время">⏪</button><button class="btn sm extend" data-a="extend">⏩ Продлить</button>` : ""}
         ${can("pay") ? `<button class="btn sm sun" data-a="bill" ${paid ? hide : ""}>Счёт</button>` : ""}`}
         ${can("finish") ? `<button class="btn sm" data-a="finish">Выход</button>` : ""}
         ${can("print") ? `<button class="btn sm ghost" data-a="print" title="Талон">🖨</button>` : ""}
@@ -1041,7 +1088,7 @@
     $("#grid").onclick = (e) => {
       const b = e.target.closest("[data-a]"); if (!b) return;
       const v = S.visits.find((x) => x.id === b.closest("[data-v]").dataset.v);
-      ({ extend: extendDialog, cont: continueVisit, finish: finishDialog, bill: (v) => checkoutPanel(v, false), print: printTicket })[b.dataset.a](v);
+      ({ extend: extendDialog, less: retariffDialog, cont: continueVisit, finish: finishDialog, bill: (v) => checkoutPanel(v, false), print: printTicket })[b.dataset.a](v);
     };
   }
 
